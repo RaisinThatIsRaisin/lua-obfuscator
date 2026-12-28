@@ -1,0 +1,243 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lua 5.1 Obfuscator</title>
+<style>
+*{box-sizing:border-box}
+body{
+  margin:0;
+  padding:25px;
+  background:#0b1020;
+  color:white;
+  font-family:Arial,sans-serif;
+}
+main{max-width:1000px;margin:auto}
+h1{color:#a99aff}
+.panel{
+  background:#141d31;
+  border:1px solid #2b3a56;
+  border-radius:12px;
+  padding:18px;
+  margin:18px 0;
+}
+textarea{
+  width:100%;
+  min-height:240px;
+  background:#080e1b;
+  color:#dce7ff;
+  border:1px solid #394866;
+  border-radius:8px;
+  padding:12px;
+  font-family:monospace;
+  resize:vertical;
+}
+button,select{
+  padding:11px 15px;
+  border:0;
+  border-radius:8px;
+  margin:5px;
+  cursor:pointer;
+}
+button{background:#8878ff;color:white}
+.secondary{background:#293957}
+label{display:block;margin:12px 0}
+.status{color:#9fffc2}
+</style>
+</head>
+<body>
+<main>
+<h1>Lua 5.1 Obfuscator</h1>
+<p>Obfuscate your Lua 5.1 scripts.</p>
+
+<div class="panel">
+<label>Input Lua Script</label>
+<textarea id="src" placeholder="Paste Lua code here..."></textarea>
+</div>
+
+<div class="panel">
+<h3>Settings</h3>
+
+<label>
+<input type="checkbox" id="shuffle" checked>
+Randomized Byte Encoding
+</label>
+
+<label>
+<input type="checkbox" id="pad" checked>
+Random Emoji Padding
+</label>
+
+<label>Output Size</label>
+<select id="target">
+<option value="0">No Padding</option>
+<option value="262144">256 KB</option>
+<option value="1048576">1 MB</option>
+<option value="2097152" selected>2 MB</option>
+<option value="4194304">4 MB</option>
+</select>
+
+<button onclick="make()">Obfuscate Lua</button>
+<button class="secondary" onclick="clearAll()">Clear</button>
+</div>
+
+<div class="panel">
+<h3>Output</h3>
+<textarea id="out" readonly></textarea>
+<button onclick="copyOutput()">Copy</button>
+<button onclick="downloadOutput()">Download LUA</button>
+<p id="status" class="status"></p>
+<p id="size">0 bytes</p>
+</div>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+const encoder=new TextEncoder();
+
+function randomName(){
+ const chars="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+ let name="_";
+ for(let i=0;i<8;i++)
+ name+=chars[Math.random()*chars.length|0];
+ return name;
+}
+
+function make(){
+ const source=$("src").value;
+
+ if(!source.trim()){
+ $("status").textContent="Paste a script first!";
+ return;
+ }
+
+ const raw=Array.from(encoder.encode(source));
+ const shuffled=$("shuffle").checked;
+
+ const order=Array.from(
+ {length:raw.length},
+ (_,i)=>i
+ );
+
+ if(shuffled){
+ for(let i=order.length-1;i>0;i--){
+ const j=Math.random()*(i+1)|0;
+ [order[i],order[j]]=[order[j],order[i]];
+ }
+ }
+
+ const stored=order.map(i=>
+ shuffled
+ ? raw[i]^(((i+1)*31+73)&255)
+ : raw[i]
+ );
+
+ const [data,index,out,i,chunk]=
+ Array.from({length:5},randomName);
+
+ let lua="-- Lua 5.1 Generated Script\n";
+
+ lua+=`local ${data}={${stored.join(",")}};\n`;
+
+ if(shuffled){
+ lua+=`local ${index}={${order.map(x=>x+1).join(",")}};\n`;
+ lua+=`local ${out}={};\n`;
+
+ lua+=`for ${i}=1,#${data} do
+ local p=${index}[${i}];
+ local x=${data}[${i}];
+ local k=(p*31+73)%256;
+ local z=0;
+ local q=1;
+ for n=1,8 do
+ local xb=x%2;
+ local kb=k%2;
+ if xb~=kb then z=z+q end;
+ x=math.floor(x/2);
+ k=math.floor(k/2);
+ q=q*2;
+ end;
+ ${out}[p]=string.char(z);
+ end;\n`;
+
+ }else{
+ lua+=`local ${out}={};
+ for ${i}=1,#${data} do
+ ${out}[${i}]=string.char(${data}[${i}]);
+ end;\n`;
+ }
+
+ lua+=`local ${chunk}=assert(loadstring(table.concat(${out})));
+ return ${chunk}(...);\n`;
+
+ if($("pad").checked){
+ const target=Number($("target").value);
+
+ if(target>new Blob([lua]).size){
+
+ const emoji=[
+ "✨","🌙","⭐","🔥","🍀",
+ "🎮","🌀","💎","🌈","⚡",
+ "🧩","🎲","🦋","🚀","☄️","🌟"
+ ];
+
+ const marker=()=>{
+ let line="-- ";
+ const count=45+Math.random()*35|0;
+
+ for(let n=0;n<count;n++){
+ line+=emoji[Math.random()*emoji.length|0];
+ }
+ return line+"\n";
+ };
+
+ while(new Blob([lua]).size<target){
+ lua+=marker();
+ }
+ }
+ }
+
+ $("out").value=lua;
+ $("size").textContent=
+ new Blob([lua]).size.toLocaleString()+" bytes";
+
+ $("status").textContent="Generated!";
+}
+
+function clearAll(){
+ $("src").value="";
+ $("out").value="";
+ $("size").textContent="0 bytes";
+ $("status").textContent="Cleared.";
+}
+
+async function copyOutput(){
+ try{
+ await navigator.clipboard.writeText($("out").value);
+ $("status").textContent="Copied!";
+ }catch(e){
+ $("out").select();
+ $("status").textContent="Press Ctrl+C to copy.";
+ }
+}
+
+function downloadOutput(){
+ const blob=new Blob(
+ [$("out").value],
+ {type:"text/plain"}
+ );
+
+ const url=URL.createObjectURL(blob);
+ const a=document.createElement("a");
+
+ a.href=url;
+ a.download="obfuscated.lua";
+ a.click();
+
+ URL.revokeObjectURL(url);
+}
+</script>
+</body>
+</html>
